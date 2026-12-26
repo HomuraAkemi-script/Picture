@@ -1,0 +1,1182 @@
+```html
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>トレース固定パッド</title>
+  <style>
+    :root {
+      --bg-paper: #ffffff;
+      --panel-bg: rgba(24, 24, 27, 0.9);
+      --panel-border: rgba(255, 255, 255, 0.14);
+      --text-main: #f4f4f5;
+      --text-sub: #a1a1aa;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --lock-color: #ef4444;
+      --unlock-color: #10b981;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-paper);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      color: #18181b;
+      touch-action: none;
+      overscroll-behavior: none;
+    }
+
+    /* ライトボックス・キャンバス領域 */
+    #stage {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      background-color: #ffffff;
+      touch-action: none;
+      cursor: grab;
+      z-index: 1;
+    }
+
+    #stage.dragging {
+      cursor: grabbing;
+    }
+
+    #stage.locked {
+      cursor: default;
+    }
+
+    /* 補助グリッド */
+    #grid-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      background-image:
+        linear-gradient(to right, rgba(59, 130, 246, 0.18) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(59, 130, 246, 0.18) 1px, transparent 1px);
+      background-size: 40px 40px;
+      z-index: 2;
+    }
+
+    #grid-overlay.visible {
+      opacity: 1;
+    }
+
+    /* 画像ラッパー（transformで移動・拡大・回転） */
+    #image-layer {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform-origin: center center;
+      will-change: transform;
+      z-index: 1;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #trace-img {
+      display: block;
+      max-width: none;
+      max-height: none;
+      pointer-events: none;
+      -webkit-user-drag: none;
+      transition: opacity 0.1s linear, filter 0.15s ease;
+    }
+
+    /* ロック中の全画面ガード（タッチイベントを吸収） */
+    #lock-shield {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      display: none;
+      touch-action: none;
+    }
+
+    #lock-shield.active {
+      display: block;
+    }
+
+    /* 空の状態のガイド（ドロップゾーン兼ねる） */
+    #empty-state {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    #empty-state.hidden {
+      display: none;
+    }
+
+    .empty-card {
+      pointer-events: auto;
+      background: rgba(255, 255, 255, 0.94);
+      border: 2px dashed #cbd5e1;
+      border-radius: 20px;
+      padding: 28px 24px;
+      max-width: 340px;
+      width: 100%;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+    }
+
+    .empty-icon {
+      width: 52px;
+      height: 52px;
+      margin: 0 auto 12px;
+      border-radius: 14px;
+      background: #eff6ff;
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .empty-title {
+      font-size: 17px;
+      font-weight: 700;
+      margin: 0 0 6px;
+      color: #18181b;
+    }
+
+    .empty-desc {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #52525b;
+      margin: 0 0 18px;
+    }
+
+    .empty-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* 上部ステータスバー（解除時のみ表示） */
+    #top-bar {
+      position: fixed;
+      top: calc(10px + var(--safe-top));
+      left: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    #top-bar.hidden {
+      opacity: 0;
+      transform: translateY(-16px);
+      pointer-events: none !important;
+    }
+
+    .top-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .pill-badge {
+      background: var(--panel-bg);
+      color: var(--text-main);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-radius: 999px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid var(--panel-border);
+      background: var(--panel-bg);
+      color: var(--text-main);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+      transition: transform 0.12s ease, background 0.15s ease;
+      padding: 0;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    .icon-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    /* ロック中だけ表示される解除ボタン（長押し） */
+    #unlock-container {
+      position: fixed;
+      top: calc(12px + var(--safe-top));
+      right: 12px;
+      z-index: 30;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+
+    #unlock-container.visible {
+      display: flex;
+    }
+
+    #unlock-btn {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(24, 24, 27, 0.72);
+      color: #ffffff;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-radius: 999px;
+      padding: 10px 16px;
+      min-height: 44px;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+      touch-action: none;
+    }
+
+    #unlock-progress {
+      position: absolute;
+      inset: 0;
+      width: 0%;
+      background: var(--unlock-color);
+      opacity: 0.9;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    #unlock-btn > svg,
+    #unlock-btn > span {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* 下部コントロールパネル */
+    #control-panel {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + var(--safe-bottom));
+      z-index: 20;
+      max-width: 480px;
+      margin: 0 auto;
+      background: var(--panel-bg);
+      color: var(--text-main);
+      border: 1px solid var(--panel-border);
+      border-radius: 20px;
+      padding: 12px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+
+    #control-panel.hidden {
+      opacity: 0;
+      transform: translateY(28px);
+      pointer-events: none;
+    }
+
+    .main-actions {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 12px;
+      min-height: 44px;
+      padding: 0 12px;
+      font-size: 13px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: transform 0.12s ease, background 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-lock {
+      background: var(--lock-color);
+      color: #ffffff;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--text-main);
+    }
+
+    .btn-secondary.active {
+      background: rgba(59, 130, 246, 0.32);
+      color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.5);
+    }
+
+    .btn-outline-light {
+      background: #f4f4f5;
+      color: #18181b;
+    }
+
+    /* 折りたたみ詳細設定 */
+    #advanced-drawer {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    #advanced-drawer.open {
+      display: flex;
+    }
+
+    .slider-row {
+      display: grid;
+      grid-template-columns: 72px 1fr 44px;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-sub);
+    }
+
+    .slider-row .val {
+      text-align: right;
+      color: var(--text-main);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      cursor: pointer;
+    }
+
+    .sub-actions {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .sub-actions .btn {
+      min-height: 38px;
+      font-size: 11.5px;
+      padding: 0 6px;
+      border-radius: 10px;
+    }
+
+    /* トースト通知 */
+    #toast {
+      position: fixed;
+      top: calc(64px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      z-index: 50;
+      background: rgba(24, 24, 27, 0.92);
+      color: #ffffff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #file-input {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- ファイル選択（非表示） -->
+  <input type="file" id="file-input" accept="image/*">
+
+  <!-- メインステージ -->
+  <div id="stage">
+    <div id="grid-overlay"></div>
+    <div id="image-layer">
+      <img id="trace-img" alt="トレース画像" style="display: none;">
+    </div>
+  </div>
+
+  <!-- ロック中の操作吸収シールド -->
+  <div id="lock-shield"></div>
+
+  <!-- 空の状態のガイド -->
+  <div id="empty-state">
+    <div class="empty-card">
+      <div class="empty-icon">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+          <circle cx="8.5" cy="8.5" r="1.5"></circle>
+          <path d="M21 15l-5-5L5 21"></path>
+        </svg>
+      </div>
+      <h1 class="empty-title">トレース固定パッド</h1>
+      <p class="empty-desc">スマホに画像を出して、紙を置いてなぞるためのアプリ。<br>拡大・移動のあと「固定」すれば触っても動きません。</p>
+      <div class="empty-actions">
+        <button type="button" class="btn btn-primary" id="empty-pick-btn">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+          <span>写真・画像を選ぶ</span>
+        </button>
+        <button type="button" class="btn btn-outline-light" id="empty-sample-btn">サンプル図形で試す</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 上部バー（ロック解除時） -->
+  <div id="top-bar">
+    <div class="top-group">
+      <div class="pill-badge" id="zoom-badge">100%</div>
+      <div class="pill-badge" id="angle-badge" style="display: none;">0°</div>
+    </div>
+    <div class="top-group">
+      <button type="button" class="icon-btn" id="btn-grid" title="グリッド表示">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+          <path d="M3 9h18M3 15h18M9 3v18M15 3v18"></path>
+        </svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-wakelock" title="画面スリープ防止">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+      </button>
+      <button type="button" class="icon-btn" id="btn-fullscreen" title="全画面切り替え">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- ロック中のみ表示：長押し解除ボタン -->
+  <div id="unlock-container">
+    <button type="button" id="unlock-btn" aria-label="長押しして固定解除">
+      <div id="unlock-progress"></div>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+      <span id="unlock-label">長押しで解除</span>
+    </button>
+  </div>
+
+  <!-- 下部パネル -->
+  <div id="control-panel">
+    <div class="main-actions">
+      <button type="button" class="btn btn-secondary" id="btn-pick">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+          <circle cx="8.5" cy="8.5" r="1.5"></circle>
+          <path d="M21 15l-5-5L5 21"></path>
+        </svg>
+        <span>画像変更</span>
+      </button>
+      <button type="button" class="btn btn-lock" id="btn-lock">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 9.9-1"></path>
+        </svg>
+        <span>ここで固定</span>
+      </button>
+      <button type="button" class="btn btn-secondary" id="btn-more" aria-expanded="false" title="調整メニュー">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"></line>
+          <line x1="4" y1="10" x2="4" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="12"></line>
+          <line x1="12" y1="8" x2="12" y2="3"></line>
+          <line x1="20" y1="21" x2="20" y2="16"></line>
+          <line x1="20" y1="12" x2="20" y2="3"></line>
+          <line x1="1" y1="14" x2="7" y2="14"></line>
+          <line x1="9" y1="8" x2="15" y2="8"></line>
+          <line x1="17" y1="16" x2="23" y2="16"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div id="advanced-drawer">
+      <div class="slider-row">
+        <span>拡大率</span>
+        <input type="range" id="range-scale" min="20" max="500" step="1" value="100">
+        <span class="val" id="val-scale">100%</span>
+      </div>
+      <div class="slider-row">
+        <span>濃さ</span>
+        <input type="range" id="range-opacity" min="10" max="100" step="1" value="100">
+        <span class="val" id="val-opacity">100%</span>
+      </div>
+      <div class="slider-row">
+        <span>回転</span>
+        <input type="range" id="range-rotate" min="-180" max="180" step="1" value="0">
+        <span class="val" id="val-rotate">0°</span>
+      </div>
+      <div class="slider-row">
+        <span>コントラスト</span>
+        <input type="range" id="range-contrast" min="50" max="250" step="5" value="100">
+        <span class="val" id="val-contrast">100%</span>
+      </div>
+      <div class="sub-actions">
+        <button type="button" class="btn btn-secondary" id="btn-rot90">90°回転</button>
+        <button type="button" class="btn btn-secondary" id="btn-flip">左右反転</button>
+        <button type="button" class="btn btn-secondary" id="btn-gray">白黒</button>
+        <button type="button" class="btn btn-secondary" id="btn-reset">リセット</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通知トースト -->
+  <div id="toast"></div>
+
+  <script>
+    (() => {
+      const stage = document.getElementById('stage');
+      const imageLayer = document.getElementById('image-layer');
+      const traceImg = document.getElementById('trace-img');
+      const emptyState = document.getElementById('empty-state');
+      const lockShield = document.getElementById('lock-shield');
+      const topBar = document.getElementById('top-bar');
+      const controlPanel = document.getElementById('control-panel');
+      const unlockContainer = document.getElementById('unlock-container');
+      const unlockBtn = document.getElementById('unlock-btn');
+      const unlockProgress = document.getElementById('unlock-progress');
+      const unlockLabel = document.getElementById('unlock-label');
+      const gridOverlay = document.getElementById('grid-overlay');
+      const toastEl = document.getElementById('toast');
+
+      const zoomBadge = document.getElementById('zoom-badge');
+      const angleBadge = document.getElementById('angle-badge');
+      const fileInput = document.getElementById('file-input');
+
+      const btnPick = document.getElementById('btn-pick');
+      const emptyPickBtn = document.getElementById('empty-pick-btn');
+      const emptySampleBtn = document.getElementById('empty-sample-btn');
+      const btnLock = document.getElementById('btn-lock');
+      const btnMore = document.getElementById('btn-more');
+      const drawer = document.getElementById('advanced-drawer');
+      const btnGrid = document.getElementById('btn-grid');
+      const btnWakeLock = document.getElementById('btn-wakelock');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+
+      const rangeScale = document.getElementById('range-scale');
+      const valScale = document.getElementById('val-scale');
+      const rangeOpacity = document.getElementById('range-opacity');
+      const valOpacity = document.getElementById('val-opacity');
+      const rangeRotate = document.getElementById('range-rotate');
+      const valRotate = document.getElementById('val-rotate');
+      const rangeContrast = document.getElementById('range-contrast');
+      const valContrast = document.getElementById('val-contrast');
+
+      const btnRot90 = document.getElementById('btn-rot90');
+      const btnFlip = document.getElementById('btn-flip');
+      const btnGray = document.getElementById('btn-gray');
+      const btnReset = document.getElementById('btn-reset');
+
+      // アプリ状態
+      const state = {
+        hasImage: false,
+        locked: false,
+        x: 0,
+        y: 0,
+        scale: 1,
+        baseScale: 1,
+        rotate: 0,
+        flipX: false,
+        opacity: 1,
+        contrast: 1,
+        grayscale: false,
+        grid: false,
+        wakeLockEnabled: false
+      };
+
+      let wakeLockSentinel = null;
+      let toastTimer = null;
+      let currentObjectUrl = null;
+
+      function showToast(msg, duration = 2000) {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('show');
+        }, duration);
+      }
+
+      function normalizeAngle(deg) {
+        let a = deg % 360;
+        if (a > 180) a -= 360;
+        if (a < -180) a += 360;
+        return Math.round(a);
+      }
+
+      function applyTransform() {
+        const flip = state.flipX ? -1 : 1;
+        const effectiveScale = state.scale * state.baseScale;
+        imageLayer.style.transform =
+          `translate(-50%, -50%) translate(${state.x}px, ${state.y}px) rotate(${state.rotate}deg) scale(${effectiveScale * flip}, ${effectiveScale})`;
+
+        traceImg.style.opacity = String(state.opacity);
+        const grayFilter = state.grayscale ? 'grayscale(100%) ' : '';
+        traceImg.style.filter = `${grayFilter}contrast(${state.contrast})`;
+
+        const zoomPct = Math.round(state.scale * 100);
+        zoomBadge.textContent = `${zoomPct}%`;
+        rangeScale.value = String(Math.min(500, Math.max(20, zoomPct)));
+        valScale.textContent = `${zoomPct}%`;
+
+        const normDeg = normalizeAngle(state.rotate);
+        valRotate.textContent = `${normDeg}°`;
+        rangeRotate.value = String(normDeg);
+        if (normDeg !== 0) {
+          angleBadge.style.display = 'inline-flex';
+          angleBadge.textContent = `${normDeg}°`;
+        } else {
+          angleBadge.style.display = 'none';
+        }
+
+        const opPct = Math.round(state.opacity * 100);
+        rangeOpacity.value = String(opPct);
+        valOpacity.textContent = `${opPct}%`;
+
+        const ctPct = Math.round(state.contrast * 100);
+        rangeContrast.value = String(ctPct);
+        valContrast.textContent = `${ctPct}%`;
+
+        btnFlip.classList.toggle('active', state.flipX);
+        btnGray.classList.toggle('active', state.grayscale);
+        btnGrid.classList.toggle('active', state.grid);
+        gridOverlay.classList.toggle('visible', state.grid);
+      }
+
+      function fitImageToScreen() {
+        const iw = traceImg.naturalWidth || 800;
+        const ih = traceImg.naturalHeight || 800;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const fit = Math.min((vw * 0.9) / iw, (vh * 0.8) / ih, 4);
+        state.baseScale = fit > 0 ? fit : 1;
+        state.x = 0;
+        state.y = 0;
+        state.scale = 1;
+        state.rotate = 0;
+        state.flipX = false;
+        applyTransform();
+      }
+
+      function loadImageSrc(src, label) {
+        traceImg.onload = () => {
+          state.hasImage = true;
+          traceImg.style.display = 'block';
+          emptyState.classList.add('hidden');
+          fitImageToScreen();
+          if (label) showToast(label);
+        };
+        traceImg.onerror = () => {
+          showToast('画像を読み込めませんでした');
+        };
+        traceImg.src = src;
+      }
+
+      function loadFile(file) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('画像ファイルを選んでください');
+          return;
+        }
+        if (currentObjectUrl) {
+          URL.revokeObjectURL(currentObjectUrl);
+        }
+        currentObjectUrl = URL.createObjectURL(file);
+        loadImageSrc(currentObjectUrl, '画像を読み込みました');
+      }
+
+      // サンプル図形（SVGデータURI：オフライン動作）
+      function loadSampleSvg() {
+        const svg = `
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <rect width="600" height="600" fill="#ffffff"/>
+  <g fill="none" stroke="#111827" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="300" cy="300" r="210" stroke-dasharray="10 8" stroke-width="2.5" stroke="#9ca3af"/>
+    <path d="M300 120 C340 200, 410 210, 460 250 C410 290, 390 360, 400 430 C340 390, 260 390, 200 430 C210 360, 190 290, 140 250 C190 210, 260 200, 300 120 Z"/>
+    <circle cx="300" cy="290" r="56"/>
+    <path d="M276 280 Q284 268 292 280"/>
+    <path d="M308 280 Q316 268 324 280"/>
+    <path d="M286 306 Q300 318 314 306"/>
+    <path d="M300 346 L300 490"/>
+    <path d="M300 410 C340 390, 370 400, 385 425 C355 445, 325 435, 300 410 Z"/>
+    <path d="M300 435 C260 415, 230 425, 215 450 C245 470, 275 460, 300 435 Z"/>
+  </g>
+</svg>`.trim();
+        const encoded = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        loadImageSrc(encoded, 'サンプルを表示しました');
+      }
+
+      // ロック状態の切り替え
+      function setLocked(locked) {
+        if (locked && !state.hasImage) {
+          showToast('先に画像を選んでください');
+          return;
+        }
+        state.locked = locked;
+        stage.classList.toggle('locked', locked);
+        lockShield.classList.toggle('active', locked);
+        topBar.classList.toggle('hidden', locked);
+        controlPanel.classList.toggle('hidden', locked);
+        unlockContainer.classList.toggle('visible', locked);
+        resetUnlockHold();
+
+        if (locked) {
+          showToast('固定しました（解除は右上を長押し）', 2400);
+          if (!wakeLockSentinel && 'wakeLock' in navigator) {
+            requestWakeLock(true);
+          }
+        } else {
+          showToast('固定を解除しました', 1600);
+        }
+      }
+
+      // 長押し解除ロジック（誤タップ防止）
+      const HOLD_MS = 750;
+      let holdStart = 0;
+      let holdRaf = null;
+      let isHolding = false;
+
+      function resetUnlockHold() {
+        isHolding = false;
+        holdStart = 0;
+        if (holdRaf) {
+          cancelAnimationFrame(holdRaf);
+          holdRaf = null;
+        }
+        unlockProgress.style.width = '0%';
+        unlockLabel.textContent = '長押しで解除';
+      }
+
+      function stepUnlockHold(now) {
+        if (!isHolding) return;
+        const elapsed = now - holdStart;
+        const ratio = Math.min(1, elapsed / HOLD_MS);
+        unlockProgress.style.width = `${ratio * 100}%`;
+        if (ratio >= 1) {
+          resetUnlockHold();
+          setLocked(false);
+          if (navigator.vibrate) {
+            try { navigator.vibrate(30); } catch (_) {}
+          }
+          return;
+        }
+        holdRaf = requestAnimationFrame(stepUnlockHold);
+      }
+
+      function startUnlockHold(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!state.locked || isHolding) return;
+        isHolding = true;
+        holdStart = performance.now();
+        unlockLabel.textContent = 'そのまま…';
+        holdRaf = requestAnimationFrame(stepUnlockHold);
+      }
+
+      unlockBtn.addEventListener('pointerdown', startUnlockHold);
+      unlockBtn.addEventListener('pointerup', resetUnlockHold);
+      unlockBtn.addEventListener('pointercancel', resetUnlockHold);
+      unlockBtn.addEventListener('pointerleave', resetUnlockHold);
+      unlockBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      // ロック中の全タッチを完全に吸収
+      ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'wheel'].forEach((evName) => {
+        lockShield.addEventListener(evName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }, { passive: false });
+      });
+
+      // iOS Safariのピンチズーム防止
+      document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+
+      // ポインター操作（パン / 2本指ピンチズーム＆回転）
+      const activePointers = new Map();
+      let gestureStart = null;
+
+      function getPointerPair() {
+        const pts = Array.from(activePointers.values());
+        return [pts[0], pts[1]];
+      }
+
+      function dist(a, b) {
+        return Math.hypot(b.x - a.x, b.y - a.y);
+      }
+
+      function angleDeg(a, b) {
+        return Math.atan2(b.y - a.y, b.x - a.x) * (180 / Math.PI);
+      }
+
+      function midpoint(a, b) {
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      }
+
+      function captureGestureBaseline() {
+        if (activePointers.size === 1) {
+          const p = Array.from(activePointers.values())[0];
+          gestureStart = {
+            mode: 'pan',
+            startX: p.x,
+            startY: p.y,
+            originX: state.x,
+            originY: state.y
+          };
+        } else if (activePointers.size >= 2) {
+          const [p1, p2] = getPointerPair();
+          const m = midpoint(p1, p2);
+          gestureStart = {
+            mode: 'pinch',
+            startDist: Math.max(10, dist(p1, p2)),
+            startAngle: angleDeg(p1, p2),
+            startMidX: m.x,
+            startMidY: m.y,
+            originX: state.x,
+            originY: state.y,
+            originScale: state.scale,
+            originRotate: state.rotate
+          };
+        } else {
+          gestureStart = null;
+        }
+      }
+
+      stage.addEventListener('pointerdown', (e) => {
+        if (state.locked || !state.hasImage) return;
+        e.preventDefault();
+        stage.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        stage.classList.add('dragging');
+        captureGestureBaseline();
+      });
+
+      stage.addEventListener('pointermove', (e) => {
+        if (state.locked || !state.hasImage || !activePointers.has(e.pointerId)) return;
+        e.preventDefault();
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (!gestureStart) return;
+        if (activePointers.size === 1 && gestureStart.mode === 'pan') {
+          const p = activePointers.get(e.pointerId);
+          state.x = gestureStart.originX + (p.x - gestureStart.startX);
+          state.y = gestureStart.originY + (p.y - gestureStart.startY);
+          applyTransform();
+        } else if (activePointers.size >= 2 && gestureStart.mode === 'pinch') {
+          const [p1, p2] = getPointerPair();
+          const curDist = dist(p1, p2);
+          const curAngle = angleDeg(p1, p2);
+          const curMid = midpoint(p1, p2);
+
+          const scaleFactor = curDist / gestureStart.startDist;
+          const nextScale = Math.min(8, Math.max(0.2, gestureStart.originScale * scaleFactor));
+          state.scale = nextScale;
+
+          const angleDelta = curAngle - gestureStart.startAngle;
+          state.rotate = normalizeAngle(gestureStart.originRotate + angleDelta);
+
+          // ピンチ中心を追従しつつ移動
+          const vw = window.innerWidth / 2;
+          const vh = window.innerHeight / 2;
+          const startRelX = gestureStart.startMidX - vw - gestureStart.originX;
+          const startRelY = gestureStart.startMidY - vh - gestureStart.originY;
+          const actualRatio = nextScale / gestureStart.originScale;
+          state.x = (curMid.x - vw) - startRelX * actualRatio;
+          state.y = (curMid.y - vh) - startRelY * actualRatio;
+          applyTransform();
+        }
+      });
+
+      function onPointerEnd(e) {
+        if (activePointers.has(e.pointerId)) {
+          activePointers.delete(e.pointerId);
+        }
+        if (activePointers.size === 0) {
+          stage.classList.remove('dragging');
+        }
+        captureGestureBaseline();
+      }
+
+      stage.addEventListener('pointerup', onPointerEnd);
+      stage.addEventListener('pointercancel', onPointerEnd);
+
+      // PCマウスホイールズーム
+      stage.addEventListener('wheel', (e) => {
+        if (state.locked || !state.hasImage) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.08 : 0.92;
+        const nextScale = Math.min(8, Math.max(0.2, state.scale * factor));
+        const vw = window.innerWidth / 2;
+        const vh = window.innerHeight / 2;
+        const relX = e.clientX - vw - state.x;
+        const relY = e.clientY - vh - state.y;
+        const ratio = nextScale / state.scale;
+        state.scale = nextScale;
+        state.x = (e.clientX - vw) - relX * ratio;
+        state.y = (e.clientY - vh) - relY * ratio;
+        applyTransform();
+      }, { passive: false });
+
+      // ドラッグ＆ドロップ対応
+      ['dragenter', 'dragover'].forEach((evName) => {
+        document.body.addEventListener(evName, (e) => {
+          e.preventDefault();
+        });
+      });
+      document.body.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (state.locked) return;
+        const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (file) loadFile(file);
+      });
+
+      // Wake Lock（画面スリープ防止）
+      async function requestWakeLock(silent = false) {
+        if (!('wakeLock' in navigator)) {
+          if (!silent) showToast('このブラウザはスリープ防止に非対応です');
+          return;
+        }
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+          state.wakeLockEnabled = true;
+          btnWakeLock.classList.add('active');
+          wakeLockSentinel.addEventListener('release', () => {
+            wakeLockSentinel = null;
+            if (!document.hidden && state.wakeLockEnabled) {
+              btnWakeLock.classList.remove('active');
+              state.wakeLockEnabled = false;
+            }
+          });
+          if (!silent) showToast('画面スリープ防止：ON');
+        } catch (_) {
+          if (!silent) showToast('スリープ防止を有効にできませんでした');
+        }
+      }
+
+      async function releaseWakeLock() {
+        state.wakeLockEnabled = false;
+        btnWakeLock.classList.remove('active');
+        if (wakeLockSentinel) {
+          try { await wakeLockSentinel.release(); } catch (_) {}
+          wakeLockSentinel = null;
+        }
+        showToast('画面スリープ防止：OFF');
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && state.wakeLockEnabled && !wakeLockSentinel) {
+          requestWakeLock(true);
+        }
+      });
+
+      // イベント登録
+      const openFilePicker = () => fileInput.click();
+      btnPick.addEventListener('click', openFilePicker);
+      emptyPickBtn.addEventListener('click', openFilePicker);
+      emptySampleBtn.addEventListener('click', loadSampleSvg);
+
+      fileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) loadFile(file);
+        fileInput.value = '';
+      });
+
+      btnLock.addEventListener('click', () => setLocked(true));
+
+      btnMore.addEventListener('click', () => {
+        const isOpen = drawer.classList.toggle('open');
+        btnMore.classList.toggle('active', isOpen);
+        btnMore.setAttribute('aria-expanded', String(isOpen));
+      });
+
+      btnGrid.addEventListener('click', () => {
+        state.grid = !state.grid;
+        applyTransform();
+      });
+
+      btnWakeLock.addEventListener('click', () => {
+        if (state.wakeLockEnabled) releaseWakeLock();
+        else requestWakeLock(false);
+      });
+
+      btnFullscreen.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          const el = document.documentElement;
+          if (el.requestFullscreen) {
+            el.requestFullscreen().catch(() => showToast('全画面にできませんでした'));
+          } else {
+            showToast('このブラウザは全画面に非対応です');
+          }
+        } else if (document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      });
+
+      // スライダー操作
+      rangeScale.addEventListener('input', () => {
+        state.scale = Number(rangeScale.value) / 100;
+        applyTransform();
+      });
+
+      rangeOpacity.addEventListener('input', () => {
+        state.opacity = Number(rangeOpacity.value) / 100;
+        applyTransform();
+      });
+
+      rangeRotate.addEventListener('input', () => {
+        state.rotate = Number(rangeRotate.value);
+        applyTransform();
+      });
+
+      rangeContrast.addEventListener('input', () => {
+        state.contrast = Number(rangeContrast.value) / 100;
+        applyTransform();
+      });
+
+      // サブボタン
+      btnRot90.addEventListener('click', () => {
+        state.rotate = normalizeAngle(state.rotate + 90);
+        applyTransform();
+      });
+
+      btnFlip.addEventListener('click', () => {
+        state.flipX = !state.flipX;
+        applyTransform();
+      });
+
+      btnGray.addEventListener('click', () => {
+        state.grayscale = !state.grayscale;
+        applyTransform();
+      });
+
+      btnReset.addEventListener('click', () => {
+        if (!state.hasImage) return;
+        state.opacity = 1;
+        state.contrast = 1;
+        state.grayscale = false;
+        fitImageToScreen();
+        showToast('位置とサイズをリセットしました');
+      });
+
+      window.addEventListener('resize', () => {
+        if (state.hasImage && !state.locked) {
+          const iw = traceImg.naturalWidth || 800;
+          const ih = traceImg.naturalHeight || 800;
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const prevBase = state.baseScale;
+          const nextBase = Math.min((vw * 0.9) / iw, (vh * 0.8) / ih, 4);
+          if (nextBase > 0 && prevBase > 0) {
+            state.baseScale = nextBase;
+            applyTransform();
+          }
+        }
+      });
+
+      // 初期化
+      if (!document.documentElement.requestFullscreen) {
+        btnFullscreen.style.display = 'none';
+      }
+      applyTransform();
+    })();
+  </script>
+</body>
+</html>
+```

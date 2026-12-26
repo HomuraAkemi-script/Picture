@@ -247,19 +247,100 @@
       color: #ffffff;
     }
 
-    /* ロック中だけ表示される解除ボタン（長押し） */
+    /* ロック中だけ表示される解除UI（スライド / 長押し・位置切替可） */
     #unlock-container {
       position: fixed;
-      top: calc(12px + var(--safe-top));
-      right: 12px;
+      top: calc(10px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%);
       z-index: 30;
       display: none;
       align-items: center;
-      gap: 8px;
+      justify-content: center;
+    }
+
+    #unlock-container.pos-left {
+      left: 12px;
+      right: auto;
+      transform: none;
+    }
+
+    #unlock-container.pos-center {
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+    }
+
+    #unlock-container.pos-right {
+      left: auto;
+      right: 12px;
+      transform: none;
     }
 
     #unlock-container.visible {
       display: flex;
+    }
+
+    /* スライド解除トラック（小指誤タッチ完全防止） */
+    #unlock-slider {
+      position: relative;
+      width: 196px;
+      height: 42px;
+      border-radius: 999px;
+      background: rgba(24, 24, 27, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #unlock-slider-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: var(--unlock-color);
+      opacity: 0.78;
+      pointer-events: none;
+    }
+
+    #unlock-slider-text {
+      position: relative;
+      z-index: 1;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.92);
+      padding-left: 28px;
+      pointer-events: none;
+      letter-spacing: 0.02em;
+    }
+
+    #unlock-knob {
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #ffffff;
+      color: #18181b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #unlock-knob:active {
+      cursor: grabbing;
     }
 
     #unlock-btn {
@@ -271,16 +352,24 @@
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       border-radius: 999px;
-      padding: 10px 16px;
-      min-height: 44px;
-      font-size: 13px;
+      padding: 9px 15px;
+      min-height: 40px;
+      font-size: 12.5px;
       font-weight: 700;
-      display: inline-flex;
+      display: none;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       cursor: pointer;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
       touch-action: none;
+    }
+
+    #unlock-btn.active-mode {
+      display: inline-flex;
+    }
+
+    #unlock-slider.hidden-mode {
+      display: none;
     }
 
     #unlock-progress {
@@ -297,6 +386,46 @@
     #unlock-btn > span {
       position: relative;
       z-index: 1;
+    }
+
+    .icon-btn.boost-on {
+      background: #f59e0b;
+      border-color: #fbbf24;
+      color: #ffffff;
+      box-shadow: 0 0 18px rgba(245, 158, 11, 0.55);
+    }
+
+    .unlock-options {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .unlock-opt-group {
+      display: flex;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 3px;
+      border-radius: 10px;
+    }
+
+    .unlock-opt-group .mini-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 6px 4px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .unlock-opt-group .mini-btn.active {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
     }
 
     /* 下部コントロールパネル */
@@ -524,6 +653,11 @@
       <div class="pill-badge" id="angle-badge" style="display: none;">0°</div>
     </div>
     <div class="top-group">
+      <button type="button" class="icon-btn" id="btn-boost" title="明るさブースト（ライト強化）">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+        </svg>
+      </button>
       <button type="button" class="icon-btn" id="btn-grid" title="グリッド表示">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="3" width="18" height="18" rx="2"></rect>
@@ -544,15 +678,24 @@
     </div>
   </div>
 
-  <!-- ロック中のみ表示：長押し解除ボタン -->
-  <div id="unlock-container">
+  <!-- ロック中のみ表示：スライド / 長押し解除UI -->
+  <div id="unlock-container" class="pos-center">
+    <div id="unlock-slider" aria-label="右へスライドして固定解除">
+      <div id="unlock-slider-fill"></div>
+      <span id="unlock-slider-text">スライドして解除 →</span>
+      <div id="unlock-knob">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </div>
+    </div>
     <button type="button" id="unlock-btn" aria-label="長押しして固定解除">
       <div id="unlock-progress"></div>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
         <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
         <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
       </svg>
-      <span id="unlock-label">長押しで解除</span>
+      <span id="unlock-label">2秒長押しで解除</span>
     </button>
   </div>
 
@@ -606,9 +749,25 @@
         <span class="val" id="val-rotate">0°</span>
       </div>
       <div class="slider-row">
+        <span>明るさ</span>
+        <input type="range" id="range-brightness" min="50" max="250" step="5" value="100">
+        <span class="val" id="val-brightness">100%</span>
+      </div>
+      <div class="slider-row">
         <span>コントラスト</span>
-        <input type="range" id="range-contrast" min="50" max="250" step="5" value="100">
+        <input type="range" id="range-contrast" min="50" max="300" step="5" value="100">
         <span class="val" id="val-contrast">100%</span>
+      </div>
+      <div class="unlock-options">
+        <div class="unlock-opt-group" id="unlock-mode-group">
+          <button type="button" class="mini-btn active" data-mode="slide">スライド解除</button>
+          <button type="button" class="mini-btn" data-mode="hold">2秒長押し</button>
+        </div>
+        <div class="unlock-opt-group" id="unlock-pos-group">
+          <button type="button" class="mini-btn" data-pos="left">左</button>
+          <button type="button" class="mini-btn active" data-pos="center">中央</button>
+          <button type="button" class="mini-btn" data-pos="right">右</button>
+        </div>
       </div>
       <div class="sub-actions">
         <button type="button" class="btn btn-secondary" id="btn-rot90">90°回転</button>
@@ -632,9 +791,17 @@
       const topBar = document.getElementById('top-bar');
       const controlPanel = document.getElementById('control-panel');
       const unlockContainer = document.getElementById('unlock-container');
+      const unlockSlider = document.getElementById('unlock-slider');
+      const unlockSliderFill = document.getElementById('unlock-slider-fill');
+      const unlockKnob = document.getElementById('unlock-knob');
       const unlockBtn = document.getElementById('unlock-btn');
       const unlockProgress = document.getElementById('unlock-progress');
       const unlockLabel = document.getElementById('unlock-label');
+      const btnBoost = document.getElementById('btn-boost');
+      const rangeBrightness = document.getElementById('range-brightness');
+      const valBrightness = document.getElementById('val-brightness');
+      const unlockModeButtons = Array.from(document.querySelectorAll('#unlock-mode-group .mini-btn'));
+      const unlockPosButtons = Array.from(document.querySelectorAll('#unlock-pos-group .mini-btn'));
       const gridOverlay = document.getElementById('grid-overlay');
       const toastEl = document.getElementById('toast');
 
@@ -677,10 +844,14 @@
         rotate: 0,
         flipX: false,
         opacity: 1,
+        brightness: 1,
         contrast: 1,
+        boost: false,
         grayscale: false,
         grid: false,
-        wakeLockEnabled: false
+        wakeLockEnabled: false,
+        unlockMode: 'slide',
+        unlockPos: 'center'
       };
 
       let wakeLockSentinel = null;
@@ -711,7 +882,9 @@
 
         traceImg.style.opacity = String(state.opacity);
         const grayFilter = state.grayscale ? 'grayscale(100%) ' : '';
-        traceImg.style.filter = `${grayFilter}contrast(${state.contrast})`;
+        const effBrightness = state.boost ? Math.max(state.brightness, 1.45) : state.brightness;
+        const effContrast = state.boost ? Math.max(state.contrast, 1.75) : state.contrast;
+        traceImg.style.filter = `${grayFilter}brightness(${effBrightness}) contrast(${effContrast})`;
 
         const zoomPct = Math.round(state.scale * 100);
         zoomBadge.textContent = `${zoomPct}%`;
@@ -732,11 +905,23 @@
         rangeOpacity.value = String(opPct);
         valOpacity.textContent = `${opPct}%`;
 
+        const brPct = Math.round(state.brightness * 100);
+        rangeBrightness.value = String(brPct);
+        valBrightness.textContent = `${brPct}%`;
+
         const ctPct = Math.round(state.contrast * 100);
         rangeContrast.value = String(ctPct);
         valContrast.textContent = `${ctPct}%`;
 
+        btnBoost.classList.toggle('boost-on', state.boost);
         btnFlip.classList.toggle('active', state.flipX);
+
+        unlockContainer.classList.remove('pos-left', 'pos-center', 'pos-right');
+        unlockContainer.classList.add(`pos-${state.unlockPos}`);
+        unlockSlider.classList.toggle('hidden-mode', state.unlockMode !== 'slide');
+        unlockBtn.classList.toggle('active-mode', state.unlockMode === 'hold');
+        unlockModeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === state.unlockMode));
+        unlockPosButtons.forEach((b) => b.classList.toggle('active', b.dataset.pos === state.unlockPos));
         btnGray.classList.toggle('active', state.grayscale);
         btnGrid.classList.toggle('active', state.grid);
         gridOverlay.classList.toggle('visible', state.grid);
@@ -819,7 +1004,8 @@
         resetUnlockHold();
 
         if (locked) {
-          showToast('固定しました（解除は右上を長押し）', 2400);
+          const how = state.unlockMode === 'slide' ? '上部のバーを右へスライド' : '上部のボタンを2秒長押し';
+          showToast(`固定しました（${how}で解除）`, 2400);
           if (!wakeLockSentinel && 'wakeLock' in navigator) {
             requestWakeLock(true);
           }
@@ -828,13 +1014,66 @@
         }
       }
 
-      // 長押し解除ロジック（誤タップ防止）
-      const HOLD_MS = 750;
+      // スライド解除ロジック（小指・手のひら誤タッチ防止）
+      let sliding = false;
+      let slidePointerId = null;
+      let slideStartX = 0;
+      let slideMaxX = 1;
+
+      function resetUnlockSlide() {
+        sliding = false;
+        slidePointerId = null;
+        unlockKnob.style.transition = 'transform 0.18s ease';
+        unlockSliderFill.style.transition = 'width 0.18s ease';
+        unlockKnob.style.transform = 'translateX(0px)';
+        unlockSliderFill.style.width = '0%';
+      }
+
+      unlockKnob.addEventListener('pointerdown', (e) => {
+        if (!state.locked || state.unlockMode !== 'slide') return;
+        e.preventDefault();
+        e.stopPropagation();
+        sliding = true;
+        slidePointerId = e.pointerId;
+        slideStartX = e.clientX;
+        slideMaxX = Math.max(1, unlockSlider.clientWidth - unlockKnob.offsetWidth - 6);
+        unlockKnob.style.transition = 'none';
+        unlockSliderFill.style.transition = 'none';
+        try { unlockKnob.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      unlockKnob.addEventListener('pointermove', (e) => {
+        if (!sliding || e.pointerId !== slidePointerId) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const dx = Math.min(slideMaxX, Math.max(0, e.clientX - slideStartX));
+        const ratio = dx / slideMaxX;
+        unlockKnob.style.transform = `translateX(${dx}px)`;
+        unlockSliderFill.style.width = `${ratio * 100}%`;
+        if (ratio >= 0.92) {
+          resetUnlockSlide();
+          setLocked(false);
+          if (navigator.vibrate) {
+            try { navigator.vibrate(30); } catch (_) {}
+          }
+        }
+      });
+
+      function endSlide(e) {
+        if (!sliding || e.pointerId !== slidePointerId) return;
+        resetUnlockSlide();
+      }
+      unlockKnob.addEventListener('pointerup', endSlide);
+      unlockKnob.addEventListener('pointercancel', endSlide);
+
+      // 長押し解除ロジック（2秒長押し）
+      const HOLD_MS = 2000;
       let holdStart = 0;
       let holdRaf = null;
       let isHolding = false;
 
       function resetUnlockHold() {
+        resetUnlockSlide();
         isHolding = false;
         holdStart = 0;
         if (holdRaf) {
@@ -842,7 +1081,7 @@
           holdRaf = null;
         }
         unlockProgress.style.width = '0%';
-        unlockLabel.textContent = '長押しで解除';
+        unlockLabel.textContent = '2秒長押しで解除';
       }
 
       function stepUnlockHold(now) {
@@ -1086,9 +1325,30 @@
         btnMore.setAttribute('aria-expanded', String(isOpen));
       });
 
+      btnBoost.addEventListener('click', () => {
+        state.boost = !state.boost;
+        applyTransform();
+        showToast(state.boost ? 'ライト強化：ON（白地を飛ばします）' : 'ライト強化：OFF', 2000);
+      });
+
       btnGrid.addEventListener('click', () => {
         state.grid = !state.grid;
         applyTransform();
+      });
+
+      unlockModeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.unlockMode = btn.dataset.mode;
+          applyTransform();
+          showToast(state.unlockMode === 'slide' ? '解除方法：スライド' : '解除方法：2秒長押し', 1600);
+        });
+      });
+
+      unlockPosButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.unlockPos = btn.dataset.pos;
+          applyTransform();
+        });
       });
 
       btnWakeLock.addEventListener('click', () => {
@@ -1125,6 +1385,11 @@
         applyTransform();
       });
 
+      rangeBrightness.addEventListener('input', () => {
+        state.brightness = Number(rangeBrightness.value) / 100;
+        applyTransform();
+      });
+
       rangeContrast.addEventListener('input', () => {
         state.contrast = Number(rangeContrast.value) / 100;
         applyTransform();
@@ -1149,7 +1414,9 @@
       btnReset.addEventListener('click', () => {
         if (!state.hasImage) return;
         state.opacity = 1;
+        state.brightness = 1;
         state.contrast = 1;
+        state.boost = false;
         state.grayscale = false;
         fitImageToScreen();
         showToast('位置とサイズをリセットしました');
